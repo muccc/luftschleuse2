@@ -1166,7 +1166,10 @@ def main(argv=None):
         print(report(analyzer, scan_files(args.root)))
         return 0
 
-    curses.wrapper(lambda scr: Tui(scr, analyzer, source, args).run(incoming))
+    try:
+        curses.wrapper(lambda scr: Tui(scr, analyzer, source, args).run(incoming))
+    except KeyboardInterrupt:
+        pass  # Ctrl-C quits like "q"
     return 0
 
 
