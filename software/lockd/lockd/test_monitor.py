@@ -130,3 +130,59 @@ class MonitorTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class CommandTest(unittest.TestCase):
+    def test_parse_json_reply(self):
+        ok, messages = monitor.parse_command_reply(
+            b'{"ok": false, "messages": [{"level": "error", "text": "no answer"}]}'
+        )
+        self.assertFalse(ok)
+        self.assertEqual(messages, [("error", "no answer")])
+
+    def test_parse_old_replies(self):
+        self.assertTrue(monitor.parse_command_reply(b"accepted")[0])
+        self.assertFalse(monitor.parse_command_reply(b"busy")[0])
+        self.assertIsNone(monitor.parse_command_reply(b"???")[0])
+
+    def _server(self, reply):
+        import socket
+        import threading
+
+        sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sock.bind(("127.0.0.1", 0))
+        received = []
+
+        def serve():
+            data, addr = sock.recvfrom(100)
+            received.append(data)
+            if reply is not None:
+                sock.sendto(reply, addr)
+            sock.close()
+
+        t = threading.Thread(target=serve, daemon=True)
+        t.start()
+        return sock.getsockname()[1], received, t
+
+    def test_send_command(self):
+        port, received, t = self._server(b'{"ok": true, "messages": []}')
+        self.assertEqual(monitor.send_command("lock", port=port), (True, []))
+        t.join(1)
+        self.assertEqual(received, [b"lock"])
+
+    def test_send_command_without_reply(self):
+        port, received, t = self._server(None)
+        ok, messages = monitor.send_command("unlock", timeout=0.2, port=port)
+        self.assertIsNone(ok)
+        self.assertEqual(messages[0][0], "warn")
+
+    def test_main_command(self):
+        with (
+            mock.patch.object(
+                monitor, "send_command", return_value=(False, [("error", "busy")])
+            ) as send,
+            mock.patch("sys.stdout", new_callable=io.StringIO) as out,
+        ):
+            self.assertEqual(monitor.main(["--command", "public"]), 1)
+        send.assert_called_once_with("public")
+        self.assertIn("Error: busy", out.getvalue())

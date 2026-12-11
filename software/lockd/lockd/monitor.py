@@ -25,6 +25,8 @@ State files (tab "Files"): *_rx_seq.log and lockd.cfg in --root (default
 a short hash per door, to spot changed keys.
 
 --report prints a text summary instead of the TUI (with --file/--stdin).
+--command CMD sends one command to lockd (like the SSH users open, close,
+...) and prints the reply; in the TUI, "x" opens the command menu.
 --status additionally polls lockd's UDP "status" query. Only use it with a
 lockd that supports it: older versions treat "status" as a command, which
 blocks real commands for 2 seconds.
@@ -59,6 +61,19 @@ SEVERITY = {
     6: "INFO",
     7: "DEBUG",
 }
+# lockd's UDP commands (command.py). The SSH forced-command users on the
+# Pi send the same: open -> unlock, openfront -> unlockfront, close -> lock.
+COMMANDS = (
+    ("unlock", "unlock the Back Door for 5 s (ssh: open)"),
+    ("unlockfront", "unlock the Front Door for 5 s (ssh: openfront)"),
+    ("lock", "lock all doors, state CLOSED (ssh: close)"),
+    ("down", "state DOWN"),
+    ("closed", "state CLOSED"),
+    ("member", "state MEMBER"),
+    ("public", "state PUBLIC"),
+    ("bell_code_front", "bell code at the Front Door"),
+    ("bell_code_back", "bell code at the Back Door"),
+)
 DEFAULT_ADDRESSES = {"A": "Front Door", "B": "Back Door"}
 MASTER_ADDRESS = "0"
 
@@ -539,6 +554,56 @@ def query_status(timeout=0.5):
         sock.close()
 
 
+def parse_command_reply(data):
+    """Normalise a reply to (ok, [(level, text), ...]).
+
+    ok is None if the reply is not understood. Handles the JSON replies and
+    the older plain "accepted"/"busy" ones.
+    """
+    text = data.decode(errors="replace").strip()
+    try:
+        reply = json.loads(text)
+    except ValueError:
+        reply = None
+    if isinstance(reply, dict) and "ok" in reply:
+        messages = [
+            (m.get("level", "notice"), str(m.get("text", "")))
+            for m in reply.get("messages", [])
+            if isinstance(m, dict)
+        ]
+        return bool(reply["ok"]), messages
+    if text == "accepted":
+        return True, [("notice", "accepted")]
+    if text == "busy":
+        return False, [("error", "lockd is busy, try again in 2 seconds")]
+    return None, [("warn", "unexpected reply: %s" % text[:200])]
+
+
+def send_command(command, timeout=2.0, port=COMMAND_PORT):
+    """Send one command to lockd and wait for its reply.
+
+    Returns (ok, [(level, text), ...]); ok is None without a reply, which
+    is normal for a lockd that predates command replies.
+    """
+    sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    sock.settimeout(timeout)
+    try:
+        sock.sendto(command.encode(), ("127.0.0.1", port))
+        return parse_command_reply(sock.recv(65535))
+    except socket.timeout:
+        return None, [
+            (
+                "warn",
+                "command sent, no reply within %g s (lockd down, or a version "
+                "without command replies)" % timeout,
+            )
+        ]
+    except OSError as e:
+        return False, [("error", "cannot send to lockd: %s" % (e.strerror or e))]
+    finally:
+        sock.close()
+
+
 # --------------------------------------------------------------------------
 # Formatting helpers shared by report and TUI
 
@@ -816,6 +881,7 @@ class Tui:
         self.infos_time = 0
         self.status = None
         self.status_time = 0
+        self.command_result = None
         curses.curs_set(0)
         curses.use_default_colors()
         curses.init_pair(1, curses.COLOR_GREEN, -1)
@@ -901,7 +967,7 @@ class Tui:
             x += len(label) + 1
         body_top = 3
         getattr(self, "draw_" + TABS[self.tab].lower())(body_top, h - 1 - body_top)
-        help_ = " 1-4/Tab: view  arrows/PgUp/PgDn: scroll  /: filter  s: severity  p: pause  c: reset  q: quit "
+        help_ = " 1-4/Tab: view  arrows/PgUp/PgDn: scroll  /: filter  s: severity  p: pause  c: reset  x: command  q: quit "
         if self.filter:
             help_ += "| filter: %s " % self.filter
         self.put(h - 1, 0, help_.ljust(w), curses.A_REVERSE)
@@ -924,6 +990,23 @@ class Tui:
                 "%.3f" % statistics.median(a.display_times) if a.display_times else "-",
             ),
         )
+        if self.command_result is not None:
+            t, command, ok, messages = self.command_result
+            y += 2
+            self.put(
+                y,
+                1,
+                "Last command (%s): %s -> %s"
+                % (
+                    datetime.datetime.fromtimestamp(t).strftime("%H:%M:%S"),
+                    command,
+                    {True: "ok", False: "FAILED", None: "no reply"}[ok],
+                ),
+                curses.A_BOLD,
+            )
+            for level, text in messages:
+                y += 1
+                self.put(y, 3, text, self.colors.get(level, 0))
         y += 2
         self.put(y, 1, "Findings", curses.A_BOLD | curses.A_UNDERLINE)
         for level, text in findings(a):
@@ -1064,6 +1147,44 @@ class Tui:
             self.scr.timeout(250)
         return value
 
+    def command_menu(self):
+        """Pick a command, confirm it and send it to lockd."""
+        h, w = self.scr.getmaxyx()
+        keys = "123456789"
+        width = min(w - 2, 64)
+        top = max(1, (h - len(COMMANDS) - 6) // 2)
+        lines = ["Send a command to lockd (UDP %d)" % COMMAND_PORT, ""]
+        lines += ["%s  %-16s %s" % (k, c, d) for k, (c, d) in zip(keys, COMMANDS)]
+        lines += ["", "other key: cancel"]
+        for i, text in enumerate(lines):
+            self.put(top + i, 2, (" " + text).ljust(width), curses.A_REVERSE)
+        self.scr.timeout(-1)
+        try:
+            key = self.scr.getch()
+            if key == -1 or chr(key) not in keys[: len(COMMANDS)]:
+                return
+            command = COMMANDS[keys.index(chr(key))][0]
+            self.put(
+                top + len(lines) - 1,
+                2,
+                (" send '%s'? y/N" % command).ljust(width),
+                self.colors["warn"] | curses.A_REVERSE | curses.A_BOLD,
+            )
+            self.scr.refresh()
+            if self.scr.getch() not in (ord("y"), ord("Y")):
+                return
+        finally:
+            self.scr.timeout(250)
+            self.scr.clear()  # repaint everything under the menu
+        ok, messages = send_command(command)
+        now = time.time()
+        self.command_result = (now, command, ok, messages)
+        level = {True: "ok", False: "error", None: "warn"}[ok]
+        self.analyzer.events.append((now, level, "command sent: %s" % command))
+        for lvl, text in messages:
+            self.analyzer.events.append((now, lvl, "  " + text))
+        self.status_time = 0  # refresh the status view right away
+
     def handle_key(self, key):
         h, _ = self.scr.getmaxyx()
         if key in (ord("q"), 27):
@@ -1102,6 +1223,8 @@ class Tui:
             self.analyzer.__init__(addresses)
         elif key == ord("r"):
             self.infos_time = 0
+        elif key == ord("x"):
+            self.command_menu()
         return True
 
     def run(self, incoming):
@@ -1192,7 +1315,19 @@ def _main(argv=None):
     parser.add_argument(
         "--report", action="store_true", help="print a text report instead of the TUI"
     )
+    parser.add_argument(
+        "--command",
+        choices=[c for c, _ in COMMANDS],
+        help="send one command to lockd, print the reply and exit "
+        "(exit code 0 ok, 1 failed, 3 no reply)",
+    )
     args = parser.parse_args(argv)
+
+    if args.command:
+        ok, messages = send_command(args.command)
+        for level, text in messages:
+            print("%s: %s" % (level.capitalize(), text))
+        return {True: 0, False: 1, None: 3}[ok]
 
     reader = None
     addresses = addresses_from_config(
