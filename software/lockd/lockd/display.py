@@ -21,6 +21,10 @@ import logging
 from PIL import Image
 import queue
 
+# Time the serial thread waits after a re-init command, so the master
+# controller can finish lcd_init() (~0.3 s) before more data arrives.
+REINIT_DELAY = 0.5
+
 
 class Display:
     def __init__(self, interface, x=98, y=70):
@@ -46,6 +50,15 @@ class Display:
     def reset(self):
         self._command(0x04)
         time.sleep(1)
+
+    def reinit(self):
+        """Re-run the LCD init sequence without blocking the caller.
+
+        The master controller blocks for ~0.3 s while initializing the LCD
+        and cannot receive serial data during that time. Let the serial
+        thread pause after sending the command instead of sleeping here.
+        """
+        self._command(0x04, delay=REINIT_DELAY)
 
     def update(self):
         t = time.time()
@@ -86,10 +99,10 @@ class Display:
         self._stop_stream()
         self.logger.debug("Display: disp %f" % (time.time() - t))
 
-    def _command(self, cmd, data=[]):
+    def _command(self, cmd, data=[], delay=0):
         msg = bytes([cmd] + data)
         self._interface.writeMessage(
-            self.priority, bytes([0xFE]), msg, self.tx_msg_queue
+            self.priority, bytes([0xFE]), msg, self.tx_msg_queue, delay
         )
 
     def _start_stream(self):

@@ -27,6 +27,10 @@ from . import display
 
 FONT_FILE_PATH = os.path.join(os.path.dirname(__file__), "assets", "eigenbau.ttf")
 
+# Periodically re-initialize the LCD. If its controller loses state (e.g.
+# after a supply glitch) it stays dark until it is initialized again.
+REINIT_INTERVAL = 3600
+
 
 class DisplayController:
     def __init__(self, display, max_update_rate):
@@ -42,6 +46,7 @@ class DisplayController:
         self._update()
         self._schedule_update = False
         self._min_update_time = 1 / max_update_rate
+        self._last_reinit_time = time.time()
 
     def render_small(self, xy, text, color):
         self._draw.text((xy[0] + 1, xy[1]), text, color, font=self._small_font)
@@ -63,7 +68,20 @@ class DisplayController:
         self._display.update()
         self._last_update_time = time.time()
 
+    def _reinit(self):
+        self.logger.info("Re-initializing display.")
+        self._display.reinit()
+        self._last_reinit_time = time.time()
+        # The LCD content is lost after init, redraw it.
+        self._schedule_update = True
+
     def tick(self):
+        if (
+            hasattr(self._display, "reinit")
+            and time.time() - self._last_reinit_time >= REINIT_INTERVAL
+        ):
+            self._reinit()
+
         if (
             self._schedule_update
             and time.time() - self._last_update_time >= self._min_update_time
