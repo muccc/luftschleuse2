@@ -124,15 +124,35 @@ def parse_capture(text, base_date=None):
     return messages
 
 
-class StreamCaptureReader(threading.Thread):
+class SourceThread(threading.Thread):
+    """Input thread that records why it stopped, for the TUI title bar."""
+
+    def __init__(self):
+        super().__init__(daemon=True)
+        self.error = None
+        self.finished = False
+
+    def run(self):
+        try:
+            self.receive()
+        except Exception as e:  # shown in the TUI, the UI keeps running
+            self.error = "%s: %s" % (type(e).__name__, e)
+        finally:
+            self.finished = True
+
+    def receive(self):
+        raise NotImplementedError
+
+
+class StreamCaptureReader(SourceThread):
     """Incrementally parse a tcpdump -A stream (stdin) into a queue."""
 
     def __init__(self, stream, out):
-        super().__init__(daemon=True)
+        super().__init__()
         self.stream = stream
         self.out = out
 
-    def run(self):
+    def receive(self):
         clock = None
         body = []
 
@@ -162,16 +182,16 @@ class StreamCaptureReader(threading.Thread):
         flush()
 
 
-class SyslogListener(threading.Thread):
+class SyslogListener(SourceThread):
     """Receive lockd's SysLogHandler datagrams."""
 
     def __init__(self, host, port, out):
-        super().__init__(daemon=True)
+        super().__init__()
         self.sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         self.sock.bind((host, port))
         self.out = out
 
-    def run(self):
+    def receive(self):
         while True:
             data, _ = self.sock.recvfrom(65535)
             severity, text = _split_priority(data.decode("utf-8", "replace"))
@@ -261,6 +281,7 @@ class Analyzer:
         self.master_buttons = None
         self.display_refreshes = 0
         self.display_times = collections.deque(maxlen=100)
+        self.parse_errors = 0
 
     def door(self, name, address=None):
         if name not in self.doors:
@@ -271,6 +292,20 @@ class Analyzer:
         self.events.append((msg.time, level, text))
 
     def feed(self, msg):
+        try:
+            self._feed(msg)
+        except Exception as e:
+            self.parse_errors += 1
+            self.events.append(
+                (
+                    msg.time,
+                    "error",
+                    "could not analyse message (%s: %s): %s"
+                    % (type(e).__name__, e, msg.text[:120]),
+                )
+            )
+
+    def _feed(self, msg):
         self.total += 1
         self.by_severity[msg.severity] += 1
         self.messages.append(msg)
@@ -766,7 +801,8 @@ TABS = ("Overview", "Events", "Files", "Log")
 
 
 class Tui:
-    def __init__(self, stdscr, analyzer, source, args):
+    def __init__(self, stdscr, analyzer, source, args, reader=None):
+        self.reader = reader
         self.scr = stdscr
         self.analyzer = analyzer
         self.source = source
@@ -845,6 +881,19 @@ class Tui:
             " | PAUSED" if self.paused else "",
         )
         self.put(0, 0, title.ljust(w), curses.A_REVERSE)
+        problem = None
+        if self.reader is not None and self.reader.error:
+            problem = "input stopped: " + self.reader.error
+        elif self.reader is not None and self.reader.finished:
+            problem = "end of input"
+        if a.parse_errors:
+            problem = (
+                problem + " | " if problem else ""
+            ) + "%d message(s) not analysed, see Events" % a.parse_errors
+        if problem:
+            self.put(
+                0, len(title) + 1, problem, self.colors["error"] | curses.A_REVERSE
+            )
         x = 1
         for i, name in enumerate(TABS):
             label = " %d %s " % (i + 1, name)
@@ -1075,6 +1124,38 @@ class Tui:
 
 
 def main(argv=None):
+    """Entry point: no tracebacks for Ctrl-C, broken pipes or crashes."""
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        return 130
+    except BrokenPipeError:
+        # e.g. `--report | head`: silence the error on interpreter exit
+        try:
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        except OSError:
+            pass
+        return 0
+    except Exception as e:
+        import tempfile
+        import traceback
+
+        path = os.path.join(tempfile.gettempdir(), "lockd-monitor-crash.log")
+        try:
+            with open(path, "a") as f:
+                f.write("--- %s\n" % fmt_time(time.time()))
+                traceback.print_exc(file=f)
+            where = "details in %s" % path
+        except OSError:
+            where = "no crash log written"
+        sys.stderr.write(
+            "lockd-monitor: unexpected error: %s: %s (%s)\n"
+            % (type(e).__name__, e, where)
+        )
+        return 1
+
+
+def _main(argv=None):
     parser = argparse.ArgumentParser(
         prog="lockd-monitor",
         description=__doc__,
@@ -1113,6 +1194,7 @@ def main(argv=None):
     )
     args = parser.parse_args(argv)
 
+    reader = None
     addresses = addresses_from_config(
         args.config or os.path.join(args.root, "lockd.cfg")
     )
@@ -1143,12 +1225,14 @@ def main(argv=None):
                 )
             os.dup2(tty.fileno(), 0)
             sys.stdin = tty
-            StreamCaptureReader(pipe, incoming).start()
+            reader = StreamCaptureReader(pipe, incoming)
+            reader.start()
     else:
         if args.report:
             parser.error("--report needs --file or --stdin")
         try:
-            SyslogListener("127.0.0.1", args.port, incoming).start()
+            reader = SyslogListener("127.0.0.1", args.port, incoming)
+            reader.start()
         except OSError as e:
             parser.exit(
                 1,
@@ -1167,7 +1251,9 @@ def main(argv=None):
         return 0
 
     try:
-        curses.wrapper(lambda scr: Tui(scr, analyzer, source, args).run(incoming))
+        curses.wrapper(
+            lambda scr: Tui(scr, analyzer, source, args, reader).run(incoming)
+        )
     except KeyboardInterrupt:
         pass  # Ctrl-C quits like "q"
     return 0

@@ -1,6 +1,8 @@
+import io
 import os
 import tempfile
 import unittest
+from unittest import mock
 
 from . import monitor
 
@@ -88,6 +90,42 @@ class MonitorTest(unittest.TestCase):
             self.assertNotIn("44 55 66", text)
             self.assertIn("rx_sequence=42", text)
             self.assertIn("DIFFERS from live", text)
+
+    def test_bad_message_does_not_crash(self):
+        a = monitor.Analyzer()
+        broken = mock.Mock()
+        broken.match.side_effect = ValueError("boom")
+        with mock.patch.object(monitor, "RE_TX", broken):
+            a.feed(monitor.LogMessage(0, 7, "Front Door Msg to door: [1]"))
+        self.assertEqual(a.parse_errors, 1)
+        self.assertIn("boom", a.events[-1][2])
+
+    def test_main_ctrl_c(self):
+        with mock.patch.object(monitor, "_main", side_effect=KeyboardInterrupt):
+            self.assertEqual(monitor.main([]), 130)
+
+    def test_main_unexpected_error_writes_crash_log(self):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            mock.patch("tempfile.gettempdir", return_value=tmp),
+            mock.patch.object(monitor, "_main", side_effect=RuntimeError("kaputt")),
+            mock.patch("sys.stderr", new_callable=io.StringIO) as err,
+        ):
+            self.assertEqual(monitor.main([]), 1)
+            self.assertIn("unexpected error: RuntimeError: kaputt", err.getvalue())
+            with open(os.path.join(tmp, "lockd-monitor-crash.log")) as f:
+                self.assertIn("Traceback", f.read())
+
+    def test_source_thread_records_error(self):
+        class Broken(monitor.SourceThread):
+            def receive(self):
+                raise OSError("socket gone")
+
+        t = Broken()
+        t.start()
+        t.join(1)
+        self.assertTrue(t.finished)
+        self.assertEqual(t.error, "OSError: socket gone")
 
 
 if __name__ == "__main__":
