@@ -1,3 +1,4 @@
+#!/usr/bin/env -S nix shell -f <nixpkgs> python3 --command python3
 #    This file is part of lockd, the daemon of the luftschleuse2 project.
 #
 #    See https://github.com/muccc/luftschleuse2 for more information.
@@ -9,12 +10,13 @@
 """lockd-monitor: analyse lockd's log and state files in a terminal UI.
 
 Only uses the standard library, so it also runs standalone:
-    python3 monitor.py --listen
+    ./monitor.py --listen          (NixOS: python3 comes via nix shell)
+    python3 monitor.py --listen    (anywhere else)
 
 Log sources (pick one):
     --listen            receive lockd's syslog datagrams on UDP 127.0.0.1:23514
                         (nothing else may be bound to the port)
-    --file DUMP         read a capture: `tcpdump -A` text or plain log lines
+    --file DUMP         read a capture: tcpdump -A text or plain log lines
     --stdin             read the same formats from stdin, e.g.
                         tcpdump -l -i lo -A udp port 23514 | lockd-monitor --stdin
 
