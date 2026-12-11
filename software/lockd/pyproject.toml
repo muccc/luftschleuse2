@@ -17,6 +17,7 @@ dev = [
 
 [project.scripts]
 lockd = "lockd.lockd:main"
+lockd-monitor = "lockd.monitor:main"
 
 [build-system]
 requires = ["hatchling"]
