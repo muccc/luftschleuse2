@@ -1203,9 +1203,15 @@ def _main(argv=None):
 
     if args.file:
         base = datetime.date.fromisoformat(args.date) if args.date else None
-        with open(args.file, encoding="utf-8", errors="replace") as f:
-            for msg in parse_capture(f.read(), base):
-                incoming.put(msg)
+        try:
+            with open(args.file, encoding="utf-8", errors="replace") as f:
+                text = f.read()
+        except OSError as e:
+            parser.exit(
+                1, "lockd-monitor: cannot read %s: %s\n" % (args.file, e.strerror or e)
+            )
+        for msg in parse_capture(text, base):
+            incoming.put(msg)
         source = os.path.basename(args.file)
     elif args.stdin:
         source = "stdin"
