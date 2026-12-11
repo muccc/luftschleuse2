@@ -41,6 +41,8 @@ class DisplayController:
         self._large_font_size = 16
         self._small_font = ImageFont.truetype(FONT_FILE_PATH, self._small_font_size)
         self._large_font = ImageFont.truetype(FONT_FILE_PATH, self._large_font_size)
+        self._last_content = None
+        self._force_update = False
         self.clear()
         self.render_large((10, 70 / 2 - 16), "Booting...", "white")
         self._update()
@@ -64,8 +66,16 @@ class DisplayController:
         self._schedule_update = True
 
     def _update(self):
+        # Sending a frame costs ~4.4 kB on the serial line to the master
+        # controller. Skip frames that look exactly like the last one,
+        # unless the LCD was re-initialized and lost its content.
+        content = self._display.tobytes()
+        if content == self._last_content and not self._force_update:
+            return
         self.logger.debug("Refreshing display content.")
         self._display.update()
+        self._last_content = content
+        self._force_update = False
         self._last_update_time = time.time()
 
     def _reinit(self):
@@ -74,6 +84,7 @@ class DisplayController:
         self._last_reinit_time = time.time()
         # The LCD content is lost after init, redraw it.
         self._schedule_update = True
+        self._force_update = True
 
     def tick(self):
         if (
