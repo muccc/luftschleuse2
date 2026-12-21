@@ -38,6 +38,7 @@ class DisplayLogic:
         if self.tick_timestamp + self.update_time < time.time():
             self.tick_timestamp = time.time()
             if self.attention or self.changed:
+                self.changed = False
                 self._update_display()
 
         if self.blink_timestamp + self.blink_time < time.time():

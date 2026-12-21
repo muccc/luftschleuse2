@@ -1,10 +1,13 @@
-luftschleuse2
-=============
+# luftschleuse2
 
 Second incarnation of our access system.
 
-See http://wiki.muc.ccc.de/luftschleuse2:overview for more details about this system.
+Documentation:
 
-
-See http://wiki.muc.ccc.de/luftschleuse2:simulation if you want to simulate a luftschleuse2 system.
+- [Technical overview](docs/overview.md)
+- [Lock bus protocol](docs/LOCK-BUS-PROTOCOL.md)
+- [Simulation guide](docs/simulation.md)
+- [Pinout reference](docs/pinout.md)
+- [Use cases and early design notes (German)](docs/use-cases.md)
+- [Original wiki documentation (German)](docs/README.md)
 

@@ -286,6 +286,44 @@ class Door:
         for listener in self.state_listeners:
             listener(self)
 
+    def get_messages(self):
+        """Human readable errors and notices about this door.
+
+        Returns a list of {"level": "error" | "notice", "text": str}.
+        """
+        messages = []
+
+        def error(text):
+            messages.append({"level": "error", "text": "%s: %s" % (self.name, text)})
+
+        def notice(text):
+            messages.append({"level": "notice", "text": "%s: %s" % (self.name, text)})
+
+        if self.timedout:
+            error(
+                "no answer from the lock controller for more than %d s "
+                "(not powered, not connected or wrong key?)" % self.timeout
+            )
+        if self.bad_key:
+            error("cannot decrypt the answer of the lock controller (wrong key?)")
+        if self.wrong_rx_seq:
+            error("lock controller sent an outdated sequence number")
+        if self.timedout:
+            # The flags below are stale without a working connection.
+            return messages
+
+        if not self.closed:
+            notice("door is open")
+        if self.handle_pressed:
+            notice("handle is pressed")
+        if self.manual_unlocked:
+            notice("unlocked manually")
+        if self.locking:
+            notice("locking in progress")
+        if self.unlocking:
+            notice("unlocking in progress")
+        return messages
+
     def get_state(self):
         state = ""
         if self.closed:

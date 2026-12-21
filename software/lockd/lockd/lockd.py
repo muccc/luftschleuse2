@@ -47,7 +47,10 @@ class Lockd:
 
         self.input_queue = queue.Queue()
 
-        udpcommand = UDPCommand("127.0.0.1", 2323, self.input_queue)
+        self.logic = None
+        udpcommand = UDPCommand(
+            "127.0.0.1", 2323, self.input_queue, status_provider=self.get_status
+        )
 
         self.doors = {}
 
@@ -153,6 +156,33 @@ class Lockd:
             }
         )
 
+    def get_status(self):
+        """Current system and door state, for the UDP "status" command.
+
+        Called from the UDPCommand thread; only reads simple attributes.
+        """
+        if self.logic is None:
+            return {"state": "starting", "doors": {}}
+
+        doors = {}
+        for door in list(self.logic.doors.values()):
+            doors[door.name] = {
+                "closed": door.closed,
+                "locked": door.locked,
+                "unlocked": door.unlocked,
+                "locking": door.locking,
+                "unlocking": door.unlocking,
+                "handle_pressed": door.handle_pressed,
+                "desired": (
+                    "unlocked" if door.desired_state == Door.LOCK_UNLOCKED else "locked"
+                ),
+                "timedout": door.timedout,
+                "bad_key": door.bad_key,
+                "wrong_rx_seq": door.wrong_rx_seq,
+                "messages": door.get_messages(),
+            }
+        return {"state": self.logic.get_state_as_string(), "doors": doors}
+
     def process(self):
         timeout = False
         while not timeout:
@@ -171,13 +201,17 @@ class Lockd:
 
         if not self.input_queue.empty():
             input = self.input_queue.get()
-            self.logic.policy(
+            result = self.logic.policy(
                 input["origin_name"],
                 input["origin_type"],
                 input["input_name"],
                 input["input_type"],
                 input["input_value"],
             )
+            if "reply" in input:
+                if result is None:
+                    result = {"ok": True, "messages": []}
+                input["reply"](result)
         for d in self.doors:
             self.doors[d].tick()
         self.master.tick()
