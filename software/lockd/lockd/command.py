@@ -31,11 +31,14 @@ COMMAND_INTERVAL = 2
 class UDPCommand(threading.Thread):
     """Receive commands via UDP and answer the sender.
 
-    Replies (plain text, one datagram):
-      - "accepted": the command was queued for DoorLogic.
-      - "busy": the command was dropped because of the rate limit.
-      - for "status": a JSON object with the system and door state,
-        see Lockd.get_status(). Status queries are not rate limited.
+    Every request gets one JSON datagram as reply:
+      - commands: {"ok": bool, "messages": [{"level", "text"}]}, where
+        level is "error" or "notice". The reply is sent by the main loop
+        after DoorLogic handled the command, see
+        DoorLogic._network_command(). Commands dropped by the rate limit
+        are answered here with ok = false.
+      - "status": the system and door state, see Lockd.get_status().
+        Status queries are not rate limited.
 
     Senders that do not wait for a reply (e.g. `nc -w 0`) keep working.
     """
@@ -64,6 +67,9 @@ class UDPCommand(threading.Thread):
         except OSError as e:
             self.logger.debug("Could not reply to %s: %s" % (addr, e))
 
+    def _reply_json(self, addr, data):
+        self._reply(addr, json.dumps(data))
+
     def handle(self, data, addr, now=None):
         if now is None:
             now = time.time()
@@ -71,7 +77,7 @@ class UDPCommand(threading.Thread):
 
         if command == "status":
             status = self.status_provider() if self.status_provider else {}
-            self._reply(addr, json.dumps(status))
+            self._reply_json(addr, status)
             return
 
         if (
@@ -79,7 +85,19 @@ class UDPCommand(threading.Thread):
             and now - self.last_command_time < COMMAND_INTERVAL
         ):
             self.logger.info("Dropping command %r: rate limited" % command)
-            self._reply(addr, "busy")
+            self._reply_json(
+                addr,
+                {
+                    "ok": False,
+                    "messages": [
+                        {
+                            "level": "error",
+                            "text": "lockd is busy (another command was just "
+                            "sent). Try again in a few seconds.",
+                        }
+                    ],
+                },
+            )
             return
 
         self.last_command_time = now
@@ -90,9 +108,10 @@ class UDPCommand(threading.Thread):
                 "input_name": "",
                 "input_type": DoorLogic.Input.COMMAND,
                 "input_value": command,
+                # Called by the main loop with the result of the command.
+                "reply": lambda result: self._reply_json(addr, result),
             }
         )
-        self._reply(addr, "accepted")
 
     def run(self):
         while True:

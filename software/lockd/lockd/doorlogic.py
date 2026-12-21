@@ -64,39 +64,7 @@ class DoorLogic:
 
         if origin_type == self.Origin.NETWORK:
             if input_type == self.Input.COMMAND:
-                if input_value == "unlock":
-                    # TODO: change this to doors with the
-                    # initial unlock property set to 'true'.
-                    self.temp_unlock("Back Door")
-                elif input_value == "lock":
-                    self.lock("all")
-                    self.set_state(self.State.DOWN)
-                elif input_value == "unlockfront":
-                    self.temp_unlock("Front Door")
-                elif input_value == "down":
-                    self.lock("all")
-                    self.set_state(self.State.DOWN)
-                elif input_value == "closed":
-                    self.lock("all")
-                    self.set_state(self.State.CLOSED)
-                elif input_value == "member":
-                    self.lock("all")
-                    self.set_state(self.State.MEMBER)
-                elif input_value == "public":
-                    self.unlock("Front Door")
-                    self.set_state(self.State.PUBLIC)
-                elif input_value == "bell_code_front":
-                    if (
-                        self.state == self.State.MEMBER
-                        or self.state == self.State.PUBLIC
-                    ) and self.is_locked("Front Door"):
-                        self.temp_unlock("Front Door")
-                elif input_value == "bell_code_back":
-                    if (
-                        self.state == self.State.MEMBER
-                        or self.state == self.State.PUBLIC
-                    ) and self.is_locked("Back Door"):
-                        self.temp_unlock("Back Door")
+                return self._network_command(input_value)
 
         if origin_type == self.Origin.DOOR:
             if input_type == self.Input.BUTTON and input_value == True:
@@ -139,6 +107,83 @@ class DoorLogic:
                 if input_value == "down":
                     self.lock("all")
                     self.set_state(self.State.DOWN)
+
+    def _network_command(self, command):
+        """Execute a command received via the network.
+
+        Returns {"ok": bool, "messages": [{"level", "text"}]} with human
+        readable feedback for the sender.
+        """
+        messages = []
+
+        def error(text):
+            messages.append({"level": "error", "text": text})
+
+        def notice(text):
+            messages.append({"level": "notice", "text": text})
+
+        def door_messages(door_name):
+            door = self.doors.get(door_name)
+            if door is None:
+                error("%s is not configured." % door_name)
+                return False
+            messages.extend(door.get_messages())
+            return True
+
+        def switch_state(state, name):
+            if self.state == state:
+                notice("State is already %s." % name)
+            else:
+                notice("Switching state to %s." % name)
+            self.set_state(state)
+
+        if command in ("unlock", "unlockfront"):
+            # TODO: change "unlock" to doors with the
+            # initial unlock property set to 'true'.
+            door_name = "Back Door" if command == "unlock" else "Front Door"
+            if door_messages(door_name):
+                notice("Unlocking %s for 5 seconds." % door_name)
+                self.temp_unlock(door_name)
+        elif command in ("bell_code_front", "bell_code_back"):
+            door_name = "Front Door" if command == "bell_code_front" else "Back Door"
+            if not door_messages(door_name):
+                pass
+            elif self.state not in (self.State.MEMBER, self.State.PUBLIC):
+                error(
+                    "The bell code only works in state MEMBER or PUBLIC, "
+                    "state is %s." % self.get_state_as_string().upper()
+                )
+            elif not self.is_locked(door_name):
+                notice("%s is already unlocked." % door_name)
+            else:
+                notice("Unlocking %s for 5 seconds." % door_name)
+                self.temp_unlock(door_name)
+        elif command in ("lock", "down"):
+            notice("Locking all doors.")
+            self.lock("all")
+            switch_state(self.State.DOWN, "DOWN")
+        elif command == "closed":
+            notice("Locking all doors.")
+            self.lock("all")
+            switch_state(self.State.CLOSED, "CLOSED")
+        elif command == "member":
+            notice("Locking all doors.")
+            self.lock("all")
+            switch_state(self.State.MEMBER, "MEMBER")
+        elif command == "public":
+            if door_messages("Front Door"):
+                notice("Unlocking Front Door until the state changes.")
+                self.unlock("Front Door")
+            switch_state(self.State.PUBLIC, "PUBLIC")
+        else:
+            error("Unknown command %r." % command)
+
+        if command in ("lock", "down", "closed", "member"):
+            for door_name in self.doors:
+                door_messages(door_name)
+
+        ok = not any(m["level"] == "error" for m in messages)
+        return {"ok": ok, "messages": messages}
 
     def set_state(self, state):
         if state != self.state:

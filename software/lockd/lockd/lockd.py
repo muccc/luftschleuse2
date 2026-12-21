@@ -179,6 +179,7 @@ class Lockd:
                 "timedout": door.timedout,
                 "bad_key": door.bad_key,
                 "wrong_rx_seq": door.wrong_rx_seq,
+                "messages": door.get_messages(),
             }
         return {"state": self.logic.get_state_as_string(), "doors": doors}
 
@@ -200,13 +201,17 @@ class Lockd:
 
         if not self.input_queue.empty():
             input = self.input_queue.get()
-            self.logic.policy(
+            result = self.logic.policy(
                 input["origin_name"],
                 input["origin_type"],
                 input["input_name"],
                 input["input_type"],
                 input["input_value"],
             )
+            if "reply" in input:
+                if result is None:
+                    result = {"ok": True, "messages": []}
+                input["reply"](result)
         for d in self.doors:
             self.doors[d].tick()
         self.master.tick()
