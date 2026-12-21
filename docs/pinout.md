@@ -1,11 +1,11 @@
 # Pinbelegungen
 
-Zusammenführung der Tabellen aus [README.md](README.md) (Wiki, Abschnitt
-„Pinbelegungen“) mit der Firmware (`software/`). Stand: 2026-12-11.
+Abgleich der historischen Wiki-Pinbelegungen mit der Firmware (`software/`)
+und dem Schaltplan V2. Stand: 2026-12-11.
 
 Quellen pro Spalte:
 
-- **Wiki**: Tabellen aus `docs/README.md`.
+- **Wiki**: historische Pinbelegungstabellen.
 - **Firmware**: `#define`s in `software/mastercontroller/*.h`,
   `software/common/config.h`, `software/lockcontroller/*.h` und
   `door-config.h` der Tür.

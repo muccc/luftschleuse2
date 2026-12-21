@@ -33,7 +33,7 @@ The system consists of the following components:
   * A 12 V power supply with battery backup.
 
 ## Simulation
-All components of the system can be simulated on a normal PC without any additional hardware. Please have a look at [[simulation]]
+All components of the system can be simulated on a normal PC without any additional hardware. See the [simulation guide](simulation.md).
 
 ## Software
 This section explains the basic concepts of the software which controls the system. The luftschleuse2 installation at our hacker space (the muccc) is sometimes used as an example configuration. It consists of a Master, a Master Controller and two Lock Controllers (for the front door and the back door).
@@ -57,13 +57,13 @@ The user interface connected to the master is also controlled by lockd. Lockd re
 #### Installation
 To run lockd, the following libraries have to be installed on the system: python-serial and PIL must be installed. You can either chose to create a virtualenv for this or just install the libraries in the system.
 
-To run lockd just execute it //software/lockd/lockd.py// with a configuration file as an argument. There are example configuration in the same directory. In the event that lockd crashes, it should be restarted. In our setup we just added it to ///etc/inittab// with the following line:
+To run lockd, execute [`lockd.py`](../software/lockd/lockd/lockd.py) with a configuration file as an argument. Example configuration files are in the [`software/lockd/`](../software/lockd/) directory. If lockd crashes, it should be restarted. In our setup we added it to `/etc/inittab` with the following line:
 
 ```text
 ::respawn:/root/start-lockd
 ```
 
-///root/start-lockd// looks like this:
+`/root/start-lockd` looks like this:
 
 ```sh
 #!/bin/sh
@@ -134,7 +134,7 @@ It defines the following sections:
     * **key**: The AES key which is used to communicate with the Lock Controller.
     * **initial_unlock**: Defines if the door should be opened when someone from the outside want to get in.
     * **sequence_number_container_file**: A file which stores the minimum accepted sequence number, which should be used after a restart of lockd.
-    * **rx_sequence_leap**: The number of sequence numbers to skip when it reached the persisted sequence number. Please have a look at https://github.com/muccc/luftschleuse2/blob/develop/docs/LOCK-BUS-PROTOCOL for more details on this.
+    * **rx_sequence_leap**: The number of sequence numbers to skip when it reaches the persisted sequence number. See the [Lock Bus Protocol](LOCK-BUS-PROTOCOL.md) for details.
     * **timeout**: Time in seconds after which the Lock Controller is assumed to be unreachable if it does not react to commands. This is used to inform an administrator about a malfunction.
   - The connection to the **[Master Controller]**:
     * **serialdevice**: The serial device to be used
@@ -152,12 +152,12 @@ It defines the following sections:
   - The **[Status Receiver]** section configures the host and port where UDP packets with the current system status are sent.
 
 #### Behavior Modification
-The behavior of the system is define in the following files: //doorlogic.py// //interfacelogic.py// and //displaylogic.py//
+The behavior of the system is defined in [`doorlogic.py`](../software/lockd/lockd/doorlogic.py), [`userinterfacelogic.py`](../software/lockd/lockd/userinterfacelogic.py), and [`displaylogic.py`](../software/lockd/lockd/displaylogic.py).
 
 If you want to change the functionality of the system, you have to change the code inside these files. We might generalize the system in to future to use configuration files, but for now its easier to just change these files directly.
 
-##### doorlogic.py
-//doorlogic.py// defines how the system reacts to input to the system. It also defines the different states of the system.
+##### Door logic
+[`doorlogic.py`](../software/lockd/lockd/doorlogic.py) defines how the system reacts to inputs. It also defines the different states of the system.
 
 The code is centered around the following function:
 
@@ -199,9 +199,9 @@ This logic introduces four states:
   * PUBLIC
     * The "PUBLIC" state signals that all doors are unlocked and everyone from the general public is invited to come to the hack space.
 
-##### interfacelogic.py
+##### User interface logic
 
-The interface logic defines what the LEDs of the master controller should do. It is based around the //update_state(self, state)// function. This function gets called every time the state of a component of the system changes.
+The interface logic defines what the LEDs of the master controller should do. It is based around [`update_state(self, state)`](../software/lockd/lockd/userinterfacelogic.py), which is called when the system state changes.
 
 The current behavior is:
   * In "DOWN" mode:
@@ -228,7 +228,7 @@ The display logic defines what the LCD attached to the master controller display
 
 ## System Settings
 
-In our system two system users are defined "open" and "close". Everyone who gets access to the system gets his/her public key entered into the //authorized_keys// file of this user. We use git to manager the keys and a commit hook to push the keys to the device if a change to the repository is made. To send the "lock" and "unlock" commands to lockd, the login shells of the users are replaced by shell scripts which just emit the "lock" or "unlock" commands via udp to lockd.
+In our system two users are defined, "open" and "close". Everyone who gets access to the system has their public key entered into the `authorized_keys` file of the relevant user. We use git to manage the keys and a commit hook to push changes to the device. The users' login shells are replaced by scripts that send "lock" or "unlock" commands to lockd over UDP.
 
 TODO: put exact configuration of the carambola board here.
 
@@ -236,30 +236,30 @@ TODO: put exact configuration of the carambola board here.
 ## Master Controller
 The Master Controller drives LEDs, an LCD and reads data from buttons, switches and other inputs.
 
-To build the Master Controller you need to have avr-gcc and the avr-libc installed. Got to the //software/mastercontroller// directory and run //make//:
+To build the Master Controller, install `avr-gcc` and `avr-libc`, then go to the [`software/mastercontroller/`](../software/mastercontroller/) directory and run `make`:
 
 ```sh
 cd software/mastercontroller
 make
 ```
 
-To change the amount and pin configuration of buttons, change the files //buttons.h// and //buttons.c//. The order of the buttons in the //buttons_button_t// enum in //buttons.h// defines the order in which they can be accessed by the **[Master Controller Buttons]** section of the lockd configuration file.
+To change the number and pin configuration of buttons, edit [`buttons.h`](../software/mastercontroller/buttons.h) and [`buttons.c`](../software/mastercontroller/buttons.c). The [`buttons_button_t`](../software/mastercontroller/buttons.h) enum defines the order in which they can be accessed by the **[Master Controller Buttons]** section of the lockd configuration file.
 
-To change the amount and pin configuration of the LEDs, change the files //leds.h// and //leds.c//. The order of the LEDs in the function //leds_set_pin(leds_led_t led, bool on)// defines the order in which they can be accessed by the **[Master Controller LEDs]** section of the lockd configuration file.
+To change the number and pin configuration of the LEDs, edit [`leds.h`](../software/mastercontroller/leds.h) and [`leds.c`](../software/mastercontroller/leds.c). The [`leds_set_pin(leds_led_t led, bool on)`](../software/mastercontroller/leds.c) function defines the order in which they can be accessed by the **[Master Controller LEDs]** section of the lockd configuration file.
 
 No further configuration should be needed for the Master Controller.
 
 ## Lock Controller
 The Lock Controller drives the actual door lock as well as a few LEDs and buttons (most pins of the micro controller will be used for communication and the door lock).
 
-The code for the Lock Controllers can be found in the //software/lockcontroller// directory. However, please to not try to build a Lock Controller from this directory. Instead have a look at the //software/front-door// directory. It contains the configuration for the front door and a link to the Makefile. You can run make in this directory:
+The Lock Controller code is in [`software/lockcontroller/`](../software/lockcontroller/). Build a door-specific controller from its configuration directory, such as [`software/front-door/`](../software/front-door/), which contains the front door configuration and a Makefile:
 
 ```sh
 cd software/front-door
 make
 ```
 
-The configuration is inside //door-config.h//:
+The configuration is in [`door-config.h`](../software/front-door/door-config.h):
 
 ```c
 #define DOOR_MODEL  DOOR_MODEL_2
@@ -272,41 +272,40 @@ This will build an image for a lock controller which controls an SVP<(Do we have
 The configuration of the buttons and LEDs is similar to the configuration of the Master Controller.
 
 ### Adding Support for a New Lock Type
-As different doors can have different types of locks, the Lock Controller contains a driver which abstracts the handling of a specific lock and exposes a common interface to lockd. To add support for a new lock type, add the name of the lock type to doors.h and //software/common/config.h//. Now you can add new //door-xyz.c// and //door-xyz.c// files and register the driver inside the Makefile.
+As different doors can have different types of locks, the Lock Controller contains a driver which abstracts the handling of a specific lock and exposes a common interface to lockd. To add a lock type, define its model in [`config.h`](../software/common/config.h), select its driver in [`door.h`](../software/lockcontroller/door.h), implement a driver based on [`door-1.c`](../software/lockcontroller/door-1.c), and add the source file to the [`Makefile`](../software/lockcontroller/Makefile).
 
-The driver exposes the lock trough the following functions:
-  * //void door_init(void)//:
+The driver exposes the lock through the following functions:
+  * [`door_init(void)`](../software/lockcontroller/door-1.h#L67):
     * Initializes the driver.
-  * //void door_tick(void)//:
+  * [`door_tick(void)`](../software/lockcontroller/door-1.h#L68):
     * Called once every millisecond.
-  * //void door_process(void)//:
+  * [`door_process(void)`](../software/lockcontroller/door-1.h#L69):
     * Called as often as possible.
-  * //uint8_t door_door_getState(void)//:
+  * [`uint8_t door_getState(void)`](../software/lockcontroller/door-1.h#L70):
     * Return a field of flags which summarize the state of the door. The following flags are specified:
-      * **DOOR_DOOR_CLOSED**: The door is closed and can be safely locked or unlocked.
-      * **DOOR_LOCK_LOCKED**: The door is locked.
-      * **DOOR_LOCK_UNLOCKED**: The door is unlocked. (Optional)
-      * **DOOR_LOCK_LOCKING**: The door is in the process of locking. (Optional)
-      * **DOOR_LOCK_UNLOCKING**: The door is in the process of unlocking. (Optional)
-      * **DOOR_HANDLE_PRESSED**: The door handle is pressed. (Optional)
-      * **DOOR_LOCK_MANUAL_UNLOCKED**: The door got manually unlocked with a key or some other way. (Optional)
-  * //void door_setDesiredState(uint8_t desiredState)//:
+      * [`DOOR_DOOR_CLOSED`](../software/lockcontroller/door-1.h#L26): The door is closed and can be safely locked or unlocked.
+      * `DOOR_LOCK_LOCKED`: The door is locked.
+      * `DOOR_LOCK_UNLOCKED`: The door is unlocked. (Optional)
+      * `DOOR_LOCK_LOCKING`: The door is in the process of locking. (Optional)
+      * `DOOR_LOCK_UNLOCKING`: The door is in the process of unlocking. (Optional)
+      * `DOOR_HANDLE_PRESSED`: The door handle is pressed. (Optional)
+      * `DOOR_LOCK_MANUAL_UNLOCKED`: The door got manually unlocked with a key or some other way. (Optional)
+  * [`door_setDesiredState(uint8_t desiredState)`](../software/lockcontroller/door-1.h#L71):
     * Called periodically with the currently desired state. The following states are defined:
-      * **DOOR_LOCK_LOCKED**: The door should be locked.
-      * **DOOR_LOCK_UNLOCKED**: The door should be unlocked.
+      * `DOOR_LOCK_LOCKED`: The door should be locked.
+      * `DOOR_LOCK_UNLOCKED`: The door should be unlocked.
 
-In general, the driver has to report the state of the door via the //uint8_t door_door_getState(void)// function and try to reach the state given by //void door_setDesiredState(uint8_t desiredState)//
+In general, the driver has to report the state of the door via [`door_getState(void)`](../software/lockcontroller/door-1.h#L70) and try to reach the state given by [`door_setDesiredState(uint8_t desiredState)`](../software/lockcontroller/door-1.h#L71).
 
-If the Lock Controller does not receive a valid desired door state for some time, it automatically sets the desired door state to **closed**. This is also the case when a Lock Controller reboots.
+If the Lock Controller does not receive a valid desired door state for five seconds, it defaults to locked. It also initializes in the locked state after a reboot; see [`command_process.c`](../software/lockcontroller/command_process.c).
 
 #### Bell Code
-The bell code can be defined in //bell-process.c//. Adjust the length and values in the //times[]// array. The values are in milliseconds. A negative number denotes a bell press shorter that that time, a positive number indicated a bell press longer that that time. The {MIN|MAX}_{PRESS|RELEASE} macros define limits for the bell presses in milliseconds.
+The bell code can be defined in [`bell_process.c`](../software/lockcontroller/bell_process.c) by adjusting the length and values in [`times[]`](../software/lockcontroller/bell_process.c). Values are in milliseconds: negative values denote release durations, and positive values denote press durations. `MIN_PRESS`, `MAX_PRESS`, `MIN_BREAK`, and `MAX_BREAK` set the input limits.
 
 #### LED
-The current code controls a single LED based on the state of the lock. The behavior is defined in //command_process.h//:
-  * If the lock is locked, flash the LED.
-  * If the lock is unlocked, turn on the LED.
+The Lock Controller controls a single LED based on the lock state. [`command_process.c`](../software/lockcontroller/command_process.c) selects the LED state, and [`leds.c`](../software/lockcontroller/leds.c) drives the pin:
+  * If the door is locked and closed, flash the LED; otherwise, turn it on.
 
 ## Lock-Bus-Protocol
-For details about the communication between the different devices, please have a look at https://github.com/muccc/luftschleuse2/blob/develop/docs/LOCK-BUS-PROTOCOL.
+For details about communication between the different devices, see the [Lock Bus Protocol](LOCK-BUS-PROTOCOL.md).
 
