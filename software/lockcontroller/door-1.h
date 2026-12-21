@@ -52,7 +52,10 @@
 #define DOOR_DOOR_OPEN_CONTACT_PIN          0
 
 #define DOOR_LOCK_PORT                      C
-#define DOOR_LOCK_PIN                       6
+// define DOOR_LOCK_PIN                       6
+// change from relais1 to relais2 
+//     as the closing contact of relais1 seem to be broken
+#define DOOR_LOCK_PIN                       7
 
 typedef enum {
     DOOR_CMD_LOCK=0,
